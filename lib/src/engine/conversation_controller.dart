@@ -521,6 +521,7 @@ class ConversationController extends ChangeNotifier {
     RendelDetail? detail,
     Uint8List? image,
     bool spoken = false,
+    String? shown,
   }) async {
     if (busy || text.trim().isEmpty || resting) return false;
     errorText = null;
@@ -528,7 +529,10 @@ class ConversationController extends ChangeNotifier {
     hint = null;
     _abandonOpenConfirmCards();
     _detail = detail;
-    messages.add(RendelMessage.user(text.trim())
+    // [shown] is what the screen writes for this question when it is not
+    // [text]: a picture sent with nothing typed goes up under its file's name
+    // and is drawn as the picture alone.
+    messages.add(RendelMessage.user((shown ?? text).trim())
       ..detail = detail
       ..image = image);
     _notify();

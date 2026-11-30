@@ -858,10 +858,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // A photograph with nothing typed is a real message, and the wire asks for
     // a sentence. The file's own name is the truest one available — and it is
     // useful rather than filler, because the model then knows the picture it
-    // was handed is called `receipt-may.pdf`.
-    final text = typed.trim().isEmpty && _attachments.isNotEmpty
-        ? _attachments.map((pending) => pending.name).join(', ')
-        : typed;
+    // was handed is called `receipt-may.pdf`. It is the model's, not the
+    // person's: the screen shows the picture alone, never
+    // `image_picker_4607…jpg` (Özlem, 2026-11-30).
+    final wordless = typed.trim().isEmpty && _attachments.isNotEmpty;
+    final text = wordless ? _attachments.map((pending) => pending.name).join(', ') : typed;
     if (widget.controller.sandbox && _attachments.isEmpty && _pairingCode.hasMatch(text.trim())) {
       unawaited(_pair(text.trim()));
       return;
@@ -903,6 +904,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         attachments: ids,
         image: image,
         spoken: spoken,
+        shown: wordless ? '' : null,
       );
       _spoken = false;
       return sent;
@@ -1887,7 +1889,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                     alignment: RendelLab.of('look') == 'a' && !_askedWhole ? Alignment.topCenter : Alignment.bottomCenter,
                     child: Padding(
                       padding: RendelLab.of('look') == 'a' && !_askedWhole ? EdgeInsets.fromLTRB(24, _head.value + _cards.value + 36, 24, 0) : _askedPadding(dock),
-                      child: _Asked(text: _asked!, whole: _askedWhole),
+                      // A picture sent with nothing typed is asked as the picture.
+                      child: _asked!.trim().isEmpty && _question?.image != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: Image.memory(_question!.image!, width: 132, height: 132, fit: BoxFit.cover, gaplessPlayback: true),
+                            )
+                          : _Asked(text: _asked!, whole: _askedWhole),
                     ),
                   ),
           ),
@@ -2025,7 +2033,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (asked != null && askedText is String && askedText.trim().isNotEmpty)
+            if (asked != null && askedText is String && (askedText.trim().isNotEmpty || asked.image != null))
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
                 child: _AskedLine(text: askedText.trim(), image: asked.image),
@@ -2274,12 +2282,14 @@ class _AskedLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = RendelThemeScope.of(context);
     final picture = image;
+    // A picture sent with nothing typed is the line on its own, a size up.
+    final side = text.trim().isEmpty ? 44.0 : 22.0;
     return Row(
       children: [
         if (picture != null) ...[
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Image.memory(picture, width: 22, height: 22, fit: BoxFit.cover, gaplessPlayback: true),
+            borderRadius: BorderRadius.circular(side > 22 ? 10 : 6),
+            child: Image.memory(picture, width: side, height: side, fit: BoxFit.cover, gaplessPlayback: true),
           ),
           SizedBox(width: theme.space.sm),
         ],
