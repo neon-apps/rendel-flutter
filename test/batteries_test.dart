@@ -87,6 +87,65 @@ void main() {
     expect(calls, isNot(contains('listen')));
   });
 
+  test('a second press waits until the first one has opened and closed again', () async {
+    // Blushy, Esra 2026-12-01: a tap, let go, and a second tap sent a second
+    // `listen` while the first was still opening. The iOS plugin runs each
+    // call on its own thread; the second replaced the audio engine the first
+    // was using, and the app crashed (EXC_BAD_ACCESS in
+    // AVAudioIONodeImpl::AUI).
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final opening = <Completer<bool>>[];
+    final calls = <String>[];
+    var inFlight = 0;
+    var mostInFlight = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'listen':
+        case 'cancel':
+          inFlight++;
+          mostInFlight = inFlight > mostInFlight ? inFlight : mostInFlight;
+          final done = Completer<bool>();
+          if (call.method == 'listen') {
+            opening.add(done);
+          } else {
+            done.complete(true);
+          }
+          final result = await done.future;
+          inFlight--;
+          return result;
+        case 'locales':
+          return <dynamic>[];
+        default:
+          return true;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final speech = RendelSpeech();
+    final first = speech.dictate((_) {});
+    await pumpEventQueue();
+    expect(opening, hasLength(1));
+
+    speech.stop(); // the tap let go
+    final second = speech.dictate((_) {}); // and pressed again at once
+    await pumpEventQueue();
+    expect(opening, hasLength(1), reason: 'the second listen went out while the first was opening');
+
+    opening.single.complete(true);
+    expect(await first.timeout(const Duration(seconds: 1)), isNull);
+    await pumpEventQueue();
+    expect(opening, hasLength(2));
+    expect(calls.indexOf('cancel'), lessThan(calls.lastIndexOf('listen')));
+    expect(mostInFlight, 1);
+
+    opening.last.complete(true);
+    speech.stop();
+    await second.timeout(const Duration(seconds: 1));
+  });
+
   test('silence reported as minus infinity leaves the level a number, and sentences are listened for', () async {
     // Blushy, Özlem 2026-11-26: iOS reports silence as 20 * log10(0). Kept as
     // the quietest, every level after it was NaN, and voice mode's ground

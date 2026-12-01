@@ -83,7 +83,22 @@ class RendelSpeech {
   /// session then opened anyway and held the microphone, and the thread, until
   /// its 30-second pause: a microphone that would not press again (Tuna
   /// 2026-10-28, Grove). Checked at each step on the way to listening.
-  var _stopAsked = false;
+  ///
+  /// Counted per press: [stop] stops every press so far, and a press made
+  /// after it is not stopped by it, even while it waits for [_opening].
+  bool _stopAsked(int press) => _stoppedUpTo >= press;
+  var _presses = 0;
+  var _stoppedUpTo = 0;
+
+  /// The last press's way to listening, done once it listens or, let go on
+  /// the way, has closed again. The next press waits for it.
+  ///
+  /// The iOS plugin runs each call on a thread of its own, and a `listen`
+  /// sent while another was still opening built a second audio engine over
+  /// the first one's while it was in use: a tap, let go, and a second tap
+  /// crashed the app (EXC_BAD_ACCESS in AVAudioIONodeImpl::AUI, Blushy,
+  /// Esra 2026-12-01).
+  Future<void>? _opening;
 
   /// The errors that mean nobody spoke, rather than that nothing could listen.
   static const _silence = {'error_no_match', 'error_speech_timeout', 'error_retry'};
@@ -93,7 +108,28 @@ class RendelSpeech {
 
   /// `RendelConfig.onDictate`, built in.
   Future<String?> dictate(void Function(String partial) onPartial) async {
-    _stopAsked = false;
+    final press = ++_presses;
+    final previous = _opening;
+    final opened = Completer<void>();
+    _opening = opened.future;
+    final Completer<String?>? heard;
+    try {
+      if (previous != null) {
+        await previous;
+        // The closed session's last `done` comes on a timer (see `onStatus`):
+        // it lands on the old press, not on this one.
+        await Future<void>.delayed(Duration.zero);
+      }
+      heard = await _open(press, onPartial);
+    } finally {
+      opened.complete();
+    }
+    return heard?.future;
+  }
+
+  /// [dictate]'s way to listening: the session's completer once it listens or
+  /// has closed again, null when it never opened.
+  Future<Completer<String?>?> _open(int press, void Function(String partial) onPartial) async {
     final bool ready;
     try {
       // The callbacks are set on the first `initialize` and kept.
@@ -133,7 +169,7 @@ class RendelSpeech {
       throw StateError('speech recognition is unavailable');
     }
 
-    if (_stopAsked) return null;
+    if (_stopAsked(press)) return null;
 
     /* A session that has not finished letting go.
 
@@ -145,7 +181,7 @@ class RendelSpeech {
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
 
-    if (_stopAsked) return null;
+    if (_stopAsked(press)) return null;
 
     _heard = '';
     _failure = null;
@@ -186,10 +222,10 @@ class RendelSpeech {
     }
 
     // Let go while `listen` was on its way: close what it opened.
-    if (_stopAsked) {
+    if (_stopAsked(press)) {
       await _speech.cancel();
       _end();
-      return completer.future;
+      return completer;
     }
 
     // And if it did not start after all, say so now rather than leaving a lit
@@ -200,7 +236,7 @@ class RendelSpeech {
       started.value = true;
     }
 
-    return completer.future;
+    return completer;
   }
 
   void _heardLevel(double raw) {
@@ -217,7 +253,7 @@ class RendelSpeech {
   /// `RendelConfig.onStopDictating`, built in. Stopping fires `onStatus`, which
   /// completes the future [dictate] returned.
   void stop() {
-    _stopAsked = true;
+    _stoppedUpTo = _presses;
     unawaited(_speech.stop());
   }
 

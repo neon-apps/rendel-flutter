@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.116.2
+
+### Fixed
+
+- On iOS, a tap on the microphone followed at once by a second one closed the app (`EXC_BAD_ACCESS` in `AVAudioIONodeImpl::AUI`). The second press sent `listen` while the first was still opening, and the speech_to_text plugin, which runs each call on a thread of its own, built a second audio engine over the one still in use. The built-in recogniser now opens one press at a time: a press waits until the one before it is listening or has closed again.
+
 ## 0.116.1
 
 ### Fixed
