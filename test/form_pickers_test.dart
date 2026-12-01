@@ -29,7 +29,7 @@ final _every = _form([
   {'kind': 'select', 'name': 'size', 'label': 'Size', 'options': _sizes},
   {'kind': 'date', 'name': 'on', 'label': 'Delivered on', 'min_date': '2026-09-10', 'max_date': '2026-09-20'},
   {'kind': 'time', 'name': 'at', 'label': 'At', 'value': '09:37'},
-  {'kind': 'date_range', 'name': 'stay', 'label': 'Stay', 'min_date': '2026-11-01', 'max_date': '2026-12-31'},
+  {'kind': 'date_range', 'name': 'stay', 'label': 'Stay', 'min_date': '2026-11-01', 'max_date': '2026-11-30'},
   {'kind': 'toggle', 'name': 'news', 'label': 'News'},
 ]);
 

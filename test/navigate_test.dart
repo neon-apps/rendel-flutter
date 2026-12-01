@@ -400,7 +400,8 @@ void main() {
     late List<Map<String, Object?>> opened;
 
     /// The app, with the copilot open on the answer.
-    Future<void> host(WidgetTester tester, {bool still = false}) async {
+    /// [placed]: the home screen places the app's own launcher, as Blushy's does.
+    Future<void> host(WidgetTester tester, {bool still = false, bool placed = false}) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -462,6 +463,16 @@ void main() {
               body: Center(
                 child: TextButton(onPressed: () => Rendel.open(context), child: const Text('open')),
               ),
+              floatingActionButton: placed
+                  ? RendelLauncher(
+                      builder: (context, status) => Container(
+                        key: const ValueKey('orange'),
+                        width: 60,
+                        height: 60,
+                        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFF6A3D)),
+                      ),
+                    )
+                  : null,
             ),
           ),
         ),
@@ -515,9 +526,63 @@ void main() {
       expect(find.text('It arrives today by 18:00.', skipOffstage: false), findsOneWidget);
       expect(_bubble, findsOneWidget);
       final bubble = tester.getRect(_bubble);
-      expect(bubble.size, const Size(56, 56));
       expect(bubble.right, 390 - 14);
       expect(bubble.bottom, 844 - 104);
+    });
+
+    testWidgets("the bubble is the app's own launcher, in its colour, not the thread's", (tester) async {
+      await host(tester, placed: true);
+      await go(tester);
+      expect(_bubble, findsOneWidget);
+      final orange = find.descendant(of: _bubble, matching: find.byKey(const ValueKey('orange')));
+      expect(orange, findsOneWidget);
+      expect(tester.getRect(_bubble).size, const Size(60, 60));
+      expect(tester.getRect(_bubble).right, 390 - 14);
+    });
+
+    testWidgets('closed on a screen it opened, the launcher stays there until the app is back on its own',
+        (tester) async {
+      await host(tester, placed: true);
+      await go(tester);
+      final rested = tester.getRect(_bubble);
+      await tester.tap(_bubble);
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('Close the assistant'));
+      await settle(tester);
+      expect(find.byType(ThreadScreen, skipOffstage: false), findsNothing);
+      expect(find.text('Order 4821'), findsOneWidget);
+
+      // The order screen places no launcher; the app's own stands where the bubble was.
+      final left = find.byKey(const ValueKey('orange'));
+      expect(left, findsOneWidget);
+      expect(tester.getRect(left), rested);
+
+      // A tap opens the assistant again, and it goes while the thread is up.
+      await tester.tap(left);
+      await settle(tester);
+      expect(find.text('It arrives today by 18:00.'), findsOneWidget);
+      expect(left, findsNothing);
+      await tester.tap(find.bySemanticsLabel('Close the assistant'));
+      await settle(tester);
+      expect(left, findsOneWidget);
+
+      // Back on the home screen, the app's own launcher is the one.
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await settle(tester);
+      expect(find.text('Order 4821'), findsNothing);
+      expect(left, findsOneWidget);
+      expect(tester.getRect(left), isNot(rested));
+    });
+
+    testWidgets('a screen the app pushes itself gets no launcher', (tester) async {
+      await host(tester, placed: true);
+      await tester.tap(find.bySemanticsLabel('Close the assistant'));
+      await settle(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Settings'))));
+      await settle(tester);
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.byKey(const ValueKey('orange')), findsNothing);
     });
 
     testWidgets('says it is minimised while the bubble is up, so a host button can hide (one way in)',
@@ -565,12 +630,13 @@ void main() {
         (tester) async {
       await host(tester);
       await go(tester);
+      final rested = tester.getRect(_bubble);
 
       await tester.drag(_bubble, const Offset(-260, -200));
       await settle(tester);
       final moved = tester.getRect(_bubble);
       expect(moved.left, 14, reason: 'let go on the left half, it settles on the left edge');
-      expect(moved.top, closeTo(844 - 104 - 56 - 200, 1));
+      expect(moved.top, closeTo(844 - 104 - rested.height - 200, 1));
       expect(find.text('It arrives today by 18:00.'), findsNothing, reason: 'a drag is not a tap');
 
       await tester.tap(_bubble);

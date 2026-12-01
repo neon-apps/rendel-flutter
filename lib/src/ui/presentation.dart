@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../core/taps.dart' show RendelIgnore;
 import '../protocol/protocol.dart' show NavigateAction;
+import 'launcher.dart' show rendelLauncherLook;
 import 'theme.dart';
 
 /// Where the thread is, as `Rendel.open` presents it.
@@ -108,8 +109,15 @@ class RendelPresentation extends ChangeNotifier {
   bool _right = true;
   double? _lift;
 
-  static const double _size = 56;
+  /// The bubble's size: the app's launcher's, as it draws it ([rendelLauncherLook]), measured once drawn.
+  Size _bubble = const Size.square(56);
   static const double _edge = 14;
+
+  /// Where the bubble last rested, in the root overlay, once an answer has
+  /// opened a screen. The launcher stands there after the thread is closed
+  /// on a screen the app placed none on (`launcher.dart`), until a screen
+  /// that places one is in front again.
+  static Rect? bubbleAt;
 
   /// Whether the bubble is up, waiting to be tapped.
   bool get minimised => _phase == _Phase.bubble;
@@ -271,17 +279,17 @@ class RendelPresentation extends ChangeNotifier {
   /// app's bottom bar and the safe area.
   Rect _rest(Size size, EdgeInsets padding) {
     final floor = math.max(bubbleOffset, padding.bottom + _edge);
-    final ceiling = math.max(floor, size.height - padding.top - _size - _edge);
+    final ceiling = math.max(floor, size.height - padding.top - _bubble.height - _edge);
     final lift = (_lift ?? floor).clamp(floor, ceiling);
-    final left = _right ? size.width - padding.right - _edge - _size : padding.left + _edge;
-    return Rect.fromLTWH(left, size.height - lift - _size, _size, _size);
+    final left = _right ? size.width - padding.right - _edge - _bubble.width : padding.left + _edge;
+    return bubbleAt = Rect.fromLTWH(left, size.height - lift - _bubble.height, _bubble.width, _bubble.height);
   }
 
   /// A drag let go with the bubble's centre at [centre]: the nearer side, at
   /// that height.
   void _dropAt(Offset centre, Size size) {
     _right = centre.dx >= size.width / 2;
-    _lift = size.height - centre.dy - _size / 2;
+    _lift = size.height - centre.dy - _bubble.height / 2;
   }
 }
 
@@ -310,6 +318,12 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
   Offset? _press;
   bool _moved = false;
   Offset? _drag;
+
+  /// The launcher as the bubble draws it, measured for [RendelPresentation._bubble].
+  final GlobalKey _look = GlobalKey();
+
+  /// The next build moves the bubble without sliding: its size was just measured.
+  bool _jump = false;
 
   RendelPresentation get _p => widget.presentation;
 
@@ -391,10 +405,23 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
 
   static double _clamp(double value) => value.clamp(0.0, 1.0);
 
+  /// The launcher's own size, once drawn: the bubble rests and drags by it.
+  void _measure() {
+    final box = _look.currentContext?.findRenderObject();
+    if (!mounted || box is! RenderBox || !box.hasSize || box.size == _p._bubble) return;
+    setState(() {
+      _p._bubble = box.size;
+      _jump = true;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = _p;
     final theme = p.theme(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    final jump = _jump;
+    _jump = false;
     final size = MediaQuery.sizeOf(context);
     final rest = p._rest(size, MediaQuery.paddingOf(context));
     final still = MediaQuery.disableAnimationsOf(context);
@@ -463,12 +490,10 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
           ),
         ),
         AnimatedPositioned(
-          duration: _drag != null || still ? Duration.zero : const Duration(milliseconds: 320),
+          duration: _drag != null || still || jump ? Duration.zero : const Duration(milliseconds: 320),
           curve: rendelEase,
-          left: (_drag?.dx ?? rest.center.dx) - RendelPresentation._size / 2,
-          top: (_drag?.dy ?? rest.center.dy) - RendelPresentation._size / 2,
-          width: RendelPresentation._size,
-          height: RendelPresentation._size,
+          left: (_drag?.dx ?? rest.center.dx) - p._bubble.width / 2,
+          top: (_drag?.dy ?? rest.center.dy) - p._bubble.height / 2,
           child: AnimatedBuilder(
             animation: Listenable.merge([_leave, _return]),
             builder: (context, child) {
@@ -499,57 +524,20 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
                 onPointerMove: _move,
                 onPointerUp: _up,
                 onPointerCancel: _cancel,
-                child: _Bubble(theme: theme),
+                // The app's launcher, as it draws it: the way back looks like
+                // the way in, never the thread's own colours (Blushy,
+                // 2026-12-01: black where the app's button is orange).
+                child: IgnorePointer(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: size.width / 2, maxHeight: size.height / 4),
+                    child: KeyedSubtree(key: _look, child: rendelLauncherLook(context)),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ],
-    );
-  }
-}
-
-/// A · Nokta: the primary button's fill, the assistant's mark, and a dot that
-/// says the answer is still there.
-class _Bubble extends StatelessWidget {
-  const _Bubble({required this.theme});
-
-  final RendelTheme theme;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: theme.litFill,
-        shape: BoxShape.circle,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x80000000),
-            offset: Offset(0, 14),
-            blurRadius: 30,
-            spreadRadius: -12,
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Center(child: Icon(Icons.auto_awesome, size: 20, color: theme.mark)),
-          // 9 across, ringed in the fill it sits on.
-          Positioned(
-            top: 10,
-            right: 10,
-            child: Container(
-              width: 13,
-              height: 13,
-              decoration: BoxDecoration(
-                color: theme.mark,
-                shape: BoxShape.circle,
-                border: Border.all(color: theme.colors.accent, width: 2),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

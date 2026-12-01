@@ -5,6 +5,13 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.117.0
+
+### Changed
+
+- The bubble the assistant shrinks into while a screen it opened is in front is now your app's launcher: your own `RendelLauncher(builder:)` widget, or Rendel's round launcher in Appearance's look. It was drawn in the assistant's colours, so an app with an orange button showed a black one (Blushy). Its size is the launcher's, not a fixed 56.
+- Closed on a screen it opened, where your app places no launcher, the assistant leaves the launcher there, where the bubble was, until a screen that places one is in front again. Before, the button went with the conversation and the screen had no way back in. A screen your app opens itself gets nothing.
+
 ## 0.116.3
 
 ### Fixed

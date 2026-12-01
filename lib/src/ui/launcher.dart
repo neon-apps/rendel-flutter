@@ -15,6 +15,7 @@ import '../core/events.dart';
 import '../core/followups.dart';
 import 'followup_card.dart';
 import 'launcher_icons.dart';
+import 'presentation.dart' show RendelPresentation;
 import 'renderer/blocks.dart' show RendelPressable;
 import 'theme.dart';
 
@@ -23,7 +24,9 @@ import 'theme.dart';
 /// positions nothing of its own but the bubble it shrinks into while a screen
 /// it opened is in front; this hides itself while the bubble is up, so one
 /// way in is on screen. A button of your own should do the same, listening
-/// to [Rendel.minimised].
+/// to [Rendel.minimised]. The bubble is this launcher, as it is drawn here;
+/// closed on a screen it opened that places no launcher, it stays there as
+/// the launcher until a screen that places one is in front again.
 ///
 /// It presses like every other control in the SDK, because it is the same
 /// control: an [RendelPressable], not a Material ripple.
@@ -153,6 +156,7 @@ class _RendelLauncherState extends State<RendelLauncher> {
   void _sync() {
     if (!mounted) return;
     _Floating.sync();
+    _Left.sync(context);
     _Floating.front.value = _Floating.host;
     // Dragged, there is one launcher over the app, and the first placement
     // shows the message over it, in the root overlay with it.
@@ -392,25 +396,45 @@ void _tap(BuildContext context) {
 /// dot while an answer finished unseen or a card waits ([Rendel.waiting]).
 Widget _button(RendelTheme theme, String word, VoidCallback onTap, [RendelLauncherBuilder? builder]) {
   Rendel.launcherDrawn(own: builder != null);
+  return _look(theme, word, onTap, builder);
+}
+
+/// The launcher with its marks. [pictured] where the app placed it, for
+/// Appearance; [round] as the bubble and the launcher left on a screen draw it.
+Widget _look(RendelTheme theme, String word, VoidCallback onTap, RendelLauncherBuilder? builder, {bool pictured = true, bool round = false}) {
   return ValueListenableBuilder<RendelWaiting>(
     valueListenable: Rendel.waiting,
     builder: (context, waiting, _) => ValueListenableBuilder<int>(
       valueListenable: Rendel.supportUnread,
-      builder: (context, unread, _) => _marked(theme, word, onTap, unread: unread, waiting: waiting, builder: builder),
+      builder: (context, unread, _) =>
+          _marked(theme, word, onTap, unread: unread, waiting: waiting, builder: builder, pictured: pictured, round: round),
     ),
   );
 }
 
-Widget _marked(RendelTheme theme, String word, VoidCallback onTap, {required int unread, required RendelWaiting waiting, RendelLauncherBuilder? builder}) {
+/// The app's launcher as its placement draws it, for the bubble the thread
+/// shrinks into while a screen it opened is in front: the app's own button
+/// ([RendelLauncher.builder]) or Rendel's in Appearance's look, round. The way
+/// back looks like the way in (Blushy, 2026-12-01). Draws nothing pressable
+/// of its own use: the bubble takes the taps.
+Widget rendelLauncherLook(BuildContext context) {
+  final placement = _Floating.placement;
+  final theme = placement?.context.getInheritedWidgetOfExactType<RendelThemeScope>()?.theme ?? Rendel.themeOf(context);
+  return _look(theme, _launcherWord(placement?.widget.label), () {}, placement?.widget.builder, pictured: false, round: true);
+}
+
+Widget _marked(RendelTheme theme, String word, VoidCallback onTap,
+    {required int unread, required RendelWaiting waiting, RendelLauncherBuilder? builder, bool pictured = true, bool round = false}) {
+  Widget picture(Widget child) => pictured ? _Pictured(child: child) : child;
   final drawn = builder == null
       // Rendel's button, pictured too: Appearance draws it where the app placed it.
-      ? _Pictured(child: _plainButton(theme, word, onTap, unread: unread, waiting: waiting))
+      ? picture(_plainButton(theme, word, onTap, unread: unread, waiting: waiting, round: round))
       // The host's own button, pressable and spoken as the icon-only one is.
       : Builder(
           builder: (context) => RendelPressable(
             semanticLabel: _spoken(word, unread, waiting),
             onTap: onTap,
-            child: _Pictured(child: builder(context, RendelLauncherStatus(label: word, unread: unread, waiting: waiting))),
+            child: picture(builder(context, RendelLauncherStatus(label: word, unread: unread, waiting: waiting))),
           ),
         );
   if (unread <= 0 && waiting == RendelWaiting.none) return drawn;
@@ -471,9 +495,10 @@ String _spoken(String said, int unread, RendelWaiting waiting) => unread > 0
         RendelWaiting.none => said,
       };
 
-Widget _plainButton(RendelTheme theme, String word, VoidCallback onTap, {required int unread, RendelWaiting waiting = RendelWaiting.none}) {
+Widget _plainButton(RendelTheme theme, String word, VoidCallback onTap,
+    {required int unread, RendelWaiting waiting = RendelWaiting.none, bool round = false}) {
   final config = Rendel.config;
-  final iconOnly = config.launcherStyle == RendelLauncherStyle.icon;
+  final iconOnly = round || config.launcherStyle == RendelLauncherStyle.icon;
   // The round launcher's size, ring included; its icon keeps the 20 it has
   // at the 46 the padding below makes.
   final size = iconOnly ? config.launcherSize : null;
@@ -692,6 +717,10 @@ abstract final class _Floating {
     return null;
   }
 
+  /// The placement whose look and word the launcher takes off its screens:
+  /// the one in front, else the oldest.
+  static _RendelLauncherState? get placement => host ?? (states.isEmpty ? null : states.first);
+
   /// [host] as the launcher over the app last drew it, so it redraws when
   /// the screen in front changes.
   static final front = ValueNotifier<_RendelLauncherState?>(null);
@@ -736,11 +765,66 @@ abstract final class _Floating {
     }
     if (states.isEmpty) {
       sync();
+      _Left.drop();
       // Not while the tree unmounts: after the frame, holding no gone state.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (states.isEmpty) front.value = null;
       });
     }
+  }
+}
+
+/// The launcher left on a screen an answer opened, once the thread is closed
+/// there. The app placed none on that screen, and the bubble went with the
+/// thread, so the screen had no way in left (Blushy, 2026-12-01). It stands
+/// where the bubble rested, in the app's launcher look, until a screen that
+/// places a launcher is in front again; a screen the app pushed itself,
+/// with no answer behind it, never gets one (inSepo, 2026-11-01).
+abstract final class _Left {
+  static OverlayEntry? entry;
+
+  static void sync(BuildContext context) {
+    final front = _Floating.host;
+    // Back on a screen with the app's own launcher, the thread closed: the
+    // screens the answer opened are behind.
+    if (front != null && !Rendel.isOpen) RendelPresentation.bubbleAt = null;
+    final up = RendelPresentation.bubbleAt != null &&
+        front == null &&
+        _Floating.states.isNotEmpty &&
+        !Rendel.isOpen &&
+        Rendel.isInitialized &&
+        (Rendel.isEnabled || Rendel.supportOpen);
+    if (!up) return drop();
+    final current = entry;
+    if (current != null) return current.markNeedsBuild();
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    overlay.insert(entry = OverlayEntry(builder: (_) => const _LeftLauncher()));
+  }
+
+  static void drop() {
+    entry
+      ?..remove()
+      ..dispose();
+    entry = null;
+  }
+}
+
+class _LeftLauncher extends StatelessWidget {
+  const _LeftLauncher();
+
+  @override
+  Widget build(BuildContext context) {
+    final at = RendelPresentation.bubbleAt;
+    final placement = _Floating.placement;
+    if (at == null || placement == null) return const SizedBox.shrink();
+    final theme = placement.context.getInheritedWidgetOfExactType<RendelThemeScope>()?.theme ?? Rendel.themeOf(context);
+    return Positioned(
+      left: at.left,
+      top: at.top,
+      child: _look(theme, _launcherWord(placement.widget.label), () => _tap(context), placement.widget.builder,
+          pictured: false, round: true),
+    );
   }
 }
 

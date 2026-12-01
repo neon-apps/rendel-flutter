@@ -1544,6 +1544,7 @@ class Rendel {
     _controller = null;
     _presenting = 0;
     _presentation = null;
+    RendelPresentation.bubbleAt = null;
     minimised.value = false;
     _wasBusy = false;
     _presence?.dispose();
