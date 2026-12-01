@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -92,6 +93,29 @@ void main() {
     expect(find.text('Where it is right now'), findsOneWidget);
     // One without a card keeps its own words.
     expect(find.text('Return an item'), findsOneWidget);
+  });
+
+  testWidgets('a long title and line are shown whole, the type stepping down on a narrow phone (Özlem, 2026-12-01)', (tester) async {
+    // Blushy: "Bugün yakalanabilecek kup…" and "Stil Radarı'nda bugün açık olan …".
+    const title = 'Bugün yakalanabilecek kuponlar';
+    const line = "Stil Radarı'nda bugün açık olan kuponlar ve kampanyalar";
+    RendelLook.suggestionCards = const {'Where is my order?': RendelSuggestionCard(title: title, line: line)};
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 3;
+    for (final width in [320.0, 393.0]) {
+      tester.view.physicalSize = Size(width * 3, 900 * 3);
+      await pump(tester, RendelTheme.paper());
+      for (final words in [title, line]) {
+        final paragraph = tester.renderObject<RenderParagraph>(find.text(words));
+        expect(paragraph.maxLines, isNull, reason: '$words at $width');
+        expect(paragraph.overflow, TextOverflow.clip, reason: '$words at $width');
+        expect(paragraph.didExceedMaxLines, isFalse, reason: '$words at $width');
+      }
+      final style = tester.widget<Text>(find.text(title)).style!;
+      if (width == 320) expect(style.fontSize, lessThan(17));
+      if (width == 393) expect(style.fontSize, 17);
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('suggestions are a list under the greeting, an arrow on each row, with or without a picture from the app (Tuna, 2026-11-17, B5; 2026-11-23)', (tester) async {

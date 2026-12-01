@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.116.3
+
+### Fixed
+
+- The opening suggestions no longer cut a long title or line short with "…" (Blushy: "Bugün yakalanabilecek kup…"). Their type steps down with the card's width, from 17/15 at 329pt to 88% on the narrowest phones, and what still does not fit wraps.
+
 ## 0.116.2
 
 ### Fixed

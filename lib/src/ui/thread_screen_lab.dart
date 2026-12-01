@@ -321,15 +321,33 @@ class _LabOpening extends StatelessWidget {
 /// the message card went): one glass card under the greeting, 22 round, a row
 /// 70 tall for each, the title (17) over its line, a hairline between rows
 /// and a 32 round arrow at the end. The web panel draws the same (`.rd-cards`).
+///
+/// Every word is shown (Özlem, 2026-12-01: "Bugün yakalanabilecek kup…"):
+/// the type steps down with the card's width, to [minScale] of 17/15 on the
+/// narrowest phones, and what still does not fit wraps onto the next line.
 class _LabList extends StatelessWidget {
   const _LabList({required this.suggestions, required this.onPick});
   final List<String> suggestions;
   final void Function(String) onPick;
 
+  /// The card's width the 17/15 type was set for: a 393pt phone less the
+  /// opening's 32 each side.
+  static const double fullWidth = 329;
+
+  /// The smallest the type steps down to: 15/13.2 on a 320pt phone.
+  static const double minScale = 0.88;
+
   @override
   Widget build(BuildContext context) {
     final theme = RendelThemeScope.of(context);
     final line = LabGlass.lineOf(theme);
+    return LayoutBuilder(builder: (context, box) {
+      final scale = box.maxWidth.isFinite ? (box.maxWidth / fullWidth).clamp(minScale, 1.0) : 1.0;
+      return _list(theme, line, scale);
+    });
+  }
+
+  Widget _list(RendelTheme theme, Color line, double scale) {
     return SizedBox(
       width: double.infinity,
       child: LabGlass(
@@ -338,14 +356,14 @@ class _LabList extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (var i = 0; i < suggestions.length; i++) ...[
             if (i > 0) Container(height: 0.5, color: line),
-            _row(theme, suggestions[i]),
+            _row(theme, suggestions[i], scale),
           ],
         ]),
       ),
     );
   }
 
-  Widget _row(RendelTheme theme, String s) {
+  Widget _row(RendelTheme theme, String s, double scale) {
     final card = RendelLook.cardFor(s);
     return RendelPressable(
       semanticLabel: s,
@@ -357,11 +375,11 @@ class _LabList extends StatelessWidget {
           child: Row(children: [
             Expanded(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(card?.title ?? s, maxLines: card == null ? 2 : 1, overflow: TextOverflow.ellipsis, style: theme.text.label.copyWith(fontSize: 17, fontWeight: FontWeight.w600, height: 1.2)),
+                Text(card?.title ?? s, style: theme.text.label.copyWith(fontSize: 17 * scale, fontWeight: FontWeight.w600, height: 1.2)),
                 if (card?.line case final line?) ...[
                   // 4 between the title and its line, as the web panel (Helix, 2026-11-21: 2 read cramped).
-                  const SizedBox(height: 4),
-                  Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.text.body.copyWith(fontSize: 15, color: theme.colors.onSurfaceSoft, height: 1.2)),
+                  SizedBox(height: 4 * scale),
+                  Text(line, style: theme.text.body.copyWith(fontSize: 15 * scale, color: theme.colors.onSurfaceSoft, height: 1.2)),
                 ],
               ]),
             ),
