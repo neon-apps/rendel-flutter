@@ -942,6 +942,47 @@ class RendelApiClient {
     }
   }
 
+  /// POST /v1/handoffs: the address that opens [conversationId] on another
+  /// door (`app`, `web`, `link`), or null when the app has no such door or the
+  /// conversation is not this device's. Never a throw.
+  Future<String?> createHandoff(String conversationId, String to) async {
+    try {
+      final response = await _http
+          .post(
+            Uri.parse('${config.apiBaseUrl}/v1/handoffs'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: jsonEncode({'conversation_id': conversationId, 'to': to}),
+          )
+          .timeout(config.requestTimeout);
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      final url = body is Map ? body['url'] : null;
+      return url is String ? url : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// POST /v1/handoffs/redeem: the conversation a handoff's [token] carries,
+  /// opened on this device once, or null when it was used or has lapsed.
+  Future<String?> redeemHandoff(String token) async {
+    try {
+      final response = await _http
+          .post(
+            Uri.parse('${config.apiBaseUrl}/v1/handoffs/redeem'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token}),
+          )
+          .timeout(config.requestTimeout);
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      final conversationId = body is Map ? body['conversation_id'] : null;
+      return conversationId is String ? conversationId : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// POST /v1/push/token: the device's push token (null when the permission
   /// is gone), with its zone and language for quiet hours and the language a
   /// follow-up is written in. Never a throw.

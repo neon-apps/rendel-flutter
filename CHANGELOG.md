@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.118.0
+
+### Added
+
+- `Rendel.handleLink(context, uri)` opens the thread on a conversation carried from your link or website (`rendel_handoff`), and `Rendel.continueIn('web' | 'link')` gives the address that carries one there. Each address works once, for ten minutes, and never carries who the person is.
+
 ## 0.117.0
 
 ### Changed

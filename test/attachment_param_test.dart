@@ -46,7 +46,7 @@ void main() {
       expect(asked, ['POST /v1/uploads']);
     });
 
-    test("reads one it does not hold from the server, as this device, and null where there is none", () async {
+    test('reads one it does not hold from the server, as this device, and null where there is none', () async {
       final asked = <http.Request>[];
       final api = RendelApiClient(
         appKey: 'rd_pk_test_x',

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlat
 import 'package:flutter/material.dart';
 
 import '../engine/conversation_controller.dart';
+import 'handoff.dart';
 import '../protocol/protocol.dart';
 import '../transport/api_client.dart';
 import '../ui/lab/lab.dart' show RendelLook;
@@ -1219,6 +1220,56 @@ class Rendel {
     await _whenClient();
     if (!context.mounted) return false;
     return _openFollowupById(context, id);
+  }
+
+  /// An address your app was opened with: when it carries a conversation from
+  /// another door (`rendel_handoff`, from "Continue in the app" on your link
+  /// or website), opens the thread on that conversation and returns true.
+  /// False for an address that is not Rendel's, which the app handles itself.
+  ///
+  /// ```dart
+  /// // Wherever your app receives its deep links:
+  /// if (await Rendel.handleLink(context, uri)) return;
+  /// ```
+  ///
+  /// The address works once, for ten minutes, and carries the conversation,
+  /// never who the person is: signed out here, they are signed out in it.
+  static Future<bool> handleLink(BuildContext context, Uri uri) async {
+    final token = handoffTokenOf(uri);
+    if (token == null) return false;
+    final api = await _whenClient();
+    if (api == null || !isEnabled || !context.mounted) return false;
+    final controller = _ensureController(api);
+    if (controller.busy) return false;
+    final conversationId = await api.redeemHandoff(token);
+    var history = const <Map<String, dynamic>>[];
+    if (conversationId != null) {
+      try {
+        history = await api.fetchMessages(conversationId);
+      } catch (_) {
+        // Taken, but not readable now: the thread opens as it was.
+      }
+    }
+    final loaded = conversationId != null && history.isNotEmpty;
+    if (loaded) {
+      controller.loadHistory(conversationId, history);
+    } else {
+      RendelLog.warn('handoff_failed', 'the conversation this address carried could not be opened: it was used already, or more than ten minutes passed');
+    }
+    if (context.mounted) unawaited(open(context));
+    return true;
+  }
+
+  /// This conversation, carried on at another door: `'web'` (your website) or
+  /// `'link'` (your link). The address that continues it there, for your app
+  /// to open, or null when there is no conversation yet or the app has no
+  /// such door. It works once, for ten minutes.
+  static Future<Uri?> continueIn(String to) async {
+    final api = _api;
+    final conversationId = _controller?.conversationId;
+    if (api == null || conversationId == null || !const {'app', 'web', 'link'}.contains(to)) return null;
+    final url = await api.createHandoff(conversationId, to);
+    return url == null ? null : Uri.tryParse(url);
   }
 
   /// The device's push token, for follow-ups by push: the Firebase token, again
