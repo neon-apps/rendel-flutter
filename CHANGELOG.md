@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.118.1
+
+### Fixed
+
+- A field on a card that took the keyboard (a form's date or note, a choice card's own-answer box) stayed under the keyboard: the page's list ran on under it, so Flutter counted the field as on screen and did not scroll. The page's list, and a card opened over it, now end at the keyboard's top, and Flutter brings the focused field above it.
+
 ## 0.118.0
 
 ### Added

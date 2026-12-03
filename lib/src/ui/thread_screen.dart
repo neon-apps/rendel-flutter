@@ -1921,6 +1921,21 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
+  /// A page's list ends at the keyboard's top, and its foot is shorter by as
+  /// much, so the page still ends where it did.
+  ///
+  /// The list ran on under the keyboard, so a card's field the keyboard
+  /// covered still counted as on screen and Flutter did not scroll it up
+  /// (inSepo's dates, 2026-12-03). Ending at the keyboard, the field is
+  /// brought above it by Flutter itself, on every page of every app.
+  static Widget _overKeyboard(BuildContext context, double dock, Widget Function(double foot) list) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: list(math.max(0.0, dock - keyboard)),
+    );
+  }
+
   /// The page, below the header and any follow-up cards under it.
   Widget _pageUnder(ConversationController controller, RendelMessage? shown, double head, double cards) {
     return _Dissolve(
@@ -1962,15 +1977,19 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 )
               // Its own list per page, so a new page, and one stepped back
               // to, opens at the top.
-              : ListView(
-                  key: ObjectKey(shown),
-                  padding: EdgeInsets.fromLTRB(
-                    _pageInset,
-                    head + 8 + cards,
-                    _pageInset,
-                    dock + 40,
+              : _overKeyboard(
+                  context,
+                  dock,
+                  (foot) => ListView(
+                    key: ObjectKey(shown),
+                    padding: EdgeInsets.fromLTRB(
+                      _pageInset,
+                      head + 8 + cards,
+                      _pageInset,
+                      foot + 40,
+                    ),
+                    children: [page!],
                   ),
-                  children: [page!],
                 ),
         ),
     );
@@ -5433,8 +5452,8 @@ class _DetailSheetState extends State<_DetailSheet>
                       },
                       child: ValueListenableBuilder<double>(
                         valueListenable: widget.dock,
-                        builder: (context, dock, _) => ListView(
-                          padding: EdgeInsets.only(bottom: dock + 40),
+                        builder: (context, dock, _) => _ThreadScreenState._overKeyboard(context, dock, (foot) => ListView(
+                          padding: EdgeInsets.only(bottom: foot + 40),
                           children: [
                             if (pictures)
                               _Hero(
@@ -5480,7 +5499,7 @@ class _DetailSheetState extends State<_DetailSheet>
                               ),
                             ),
                           ],
-                        ),
+                        )),
                       ),
                     ),
                     Positioned(
