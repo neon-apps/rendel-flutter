@@ -402,10 +402,47 @@ void main() {
 
     late List<Map<String, Object?>> opened;
 
+    /// The app's own launcher as Blushy draws it: an orange circle.
+    Widget orange() => RendelLauncher(
+          builder: (context, status) => Container(
+            key: const ValueKey('orange'),
+            width: 60,
+            height: 60,
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFF6A3D)),
+          ),
+        );
+
+    /// An icon over a word on no ground, as a tab bar draws one: an outline and a small word.
+    Widget tabItem() => const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 24,
+              child: DecoratedBox(decoration: BoxDecoration(border: Border.fromBorderSide(BorderSide(width: 2)))),
+            ),
+            Text('AI Asistan', style: TextStyle(fontSize: 10)),
+          ],
+        );
+
+    /// Cilt365's tab bar, the launcher one of its cells: as wide as the cell, or [centred] in it.
+    Widget tabBar({bool centred = false}) => SizedBox(
+          height: 56,
+          child: Row(
+            children: [
+              const Expanded(child: Text('Home')),
+              Expanded(
+                child: centred
+                    ? Center(child: RendelLauncher(builder: (context, status) => tabItem()))
+                    : RendelLauncher(builder: (context, status) => SizedBox(width: double.infinity, child: tabItem())),
+              ),
+            ],
+          ),
+        );
+
     /// The app, with the copilot open on the answer.
-    /// [placed]: the home screen places the app's own launcher, as Blushy's does.
-    /// [tab]: it places it as a cell of its tab bar instead, as Cilt365's does.
-    Future<void> host(WidgetTester tester, {bool still = false, bool placed = false, bool tab = false}) async {
+    /// [fab]: the home screen's floating button, such as the app's own launcher.
+    /// [bar]: its bottom bar, such as a tab bar with the launcher in it.
+    Future<void> host(WidgetTester tester, {bool still = false, Widget? fab, Widget? bar}) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -467,39 +504,18 @@ void main() {
               body: Center(
                 child: TextButton(onPressed: () => Rendel.open(context), child: const Text('open')),
               ),
-              floatingActionButton: placed
-                  ? RendelLauncher(
-                      builder: (context, status) => Container(
-                        key: const ValueKey('orange'),
-                        width: 60,
-                        height: 60,
-                        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFF6A3D)),
-                      ),
-                    )
-                  : null,
-              bottomNavigationBar: tab
-                  ? Row(
-                      children: [
-                        const Expanded(child: Text('Home')),
-                        Expanded(
-                          // An icon over a word on no ground, as wide as its cell.
-                          child: RendelLauncher(
-                            builder: (context, status) => const SizedBox(
-                              width: double.infinity,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [Icon(Icons.auto_awesome), Text('AI Asistan')],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : null,
+              floatingActionButton: fab,
+              bottomNavigationBar: bar,
             ),
           ),
         ),
       );
+      // The launcher is pictured once it has settled; its picture says whether it has a ground.
+      await tester.pump(const Duration(milliseconds: 1600));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
@@ -554,18 +570,18 @@ void main() {
     });
 
     testWidgets("the bubble is the app's own launcher, in its colour, not the thread's", (tester) async {
-      await host(tester, placed: true);
+      await host(tester, fab: orange());
       await go(tester);
       expect(_bubble, findsOneWidget);
-      final orange = find.descendant(of: _bubble, matching: find.byKey(const ValueKey('orange')));
-      expect(orange, findsOneWidget);
+      final drawn = find.descendant(of: _bubble, matching: find.byKey(const ValueKey('orange')));
+      expect(drawn, findsOneWidget);
       expect(tester.getRect(_bubble).size, const Size(60, 60));
       expect(tester.getRect(_bubble).right, 390 - 14);
     });
 
     testWidgets('closed on a screen it opened, the launcher stays there until the app is back on its own',
         (tester) async {
-      await host(tester, placed: true);
+      await host(tester, fab: orange());
       await go(tester);
       final rested = tester.getRect(_bubble);
       await tester.tap(_bubble);
@@ -599,7 +615,7 @@ void main() {
 
     testWidgets("a launcher in the app's tab bar: the bubble is Rendel's round one, not the see-through tab (Cilt365)",
         (tester) async {
-      await host(tester, tab: true);
+      await host(tester, bar: tabBar());
       await go(tester);
       expect(find.text('Order 4821'), findsOneWidget);
       expect(_bubble, findsOneWidget);
@@ -612,7 +628,7 @@ void main() {
 
     testWidgets('back on the screen with the tab bar, its tab stays and the bubble steps aside (Cilt365)',
         (tester) async {
-      await host(tester, tab: true);
+      await host(tester, bar: tabBar());
       await go(tester);
       expect(find.text('AI Asistan'), findsNothing, reason: 'its screen is behind the order');
 
@@ -629,8 +645,25 @@ void main() {
       expect(find.text('It arrives today by 18:00.'), findsOneWidget);
     });
 
+    testWidgets('a tab item centred in its cell: the bubble is still the round one, as its picture has no ground',
+        (tester) async {
+      await host(tester, bar: tabBar(centred: true));
+      await go(tester);
+      expect(_bubble, findsOneWidget);
+      expect(find.descendant(of: _bubble, matching: find.text('AI Asistan')), findsNothing);
+      expect(find.descendant(of: _bubble, matching: _launcherIcon), findsOneWidget);
+    });
+
+    testWidgets('a round button in a box of a fixed size keeps its own look in the bubble', (tester) async {
+      await host(tester, fab: SizedBox(width: 60, height: 60, child: orange()));
+      await go(tester);
+      expect(find.descendant(of: _bubble, matching: find.byKey(const ValueKey('orange'))), findsOneWidget);
+      expect(find.descendant(of: _bubble, matching: _launcherIcon), findsNothing);
+      expect(tester.getRect(_bubble).size, const Size(60, 60));
+    });
+
     testWidgets('closed on a screen it opened, a tab-bar launcher stands there as the round one', (tester) async {
-      await host(tester, tab: true);
+      await host(tester, bar: tabBar());
       await go(tester);
       final rested = tester.getRect(_bubble);
       await tester.tap(_bubble);
@@ -645,7 +678,7 @@ void main() {
     });
 
     testWidgets('a screen the app pushes itself gets no launcher', (tester) async {
-      await host(tester, placed: true);
+      await host(tester, fab: orange());
       await tester.tap(find.bySemanticsLabel('Close the assistant'));
       await settle(tester);
       final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);

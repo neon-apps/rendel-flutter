@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.118.3
+
+### Fixed
+
+- Whether the bubble draws a `RendelLauncher(builder:)` look or Rendel's round launcher is now decided from the look's own picture, not from how the app's layout sizes it. A look with a ground of its own (its solid pixels fill at least half the box around them, 32 points or more each way: a round or pill button) keeps its look however it is sized or centred, a circle inside a fixed `SizedBox` included; one with no ground (an icon over a word, an icon alone) gets Rendel's round launcher, a tab item centred in its cell included. Until the look has been pictured (1.5 s after it is first drawn), 0.118.2's rule stands in.
+
 ## 0.118.2
 
 ### Fixed

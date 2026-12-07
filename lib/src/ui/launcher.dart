@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data' show ByteData;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:path_parsing/path_parsing.dart';
@@ -378,15 +379,22 @@ class _RendelLauncherState extends State<RendelLauncher> {
     return _button(theme, _launcherWord(widget.label), () => _tap(context), widget.builder);
   }
 
+  /// Whether this placement's own look stands on a ground of its own, as its
+  /// picture showed ([rendelLookHasGround]); null until it has been pictured.
+  bool? _ground;
+
   /// The app's own look where it can stand on its own over another screen,
-  /// for the bubble and the launcher left on a screen. One the app's layout
-  /// sizes (a tab bar's cell, a list's row, an app bar's action) is a piece of
-  /// its screen, often see-through, so those take Rendel's round one: Cilt365's
-  /// "AI Asistan" tab floated over the products (2026-12-04).
+  /// for the bubble and the launcher left on a screen. A look with no ground
+  /// (an icon over a word, Cilt365's "AI Asistan" tab, 2026-12-04) shows the
+  /// screen through it when it floats, so those take Rendel's round one. Its
+  /// picture decides, however the app sized or centred it; until there is
+  /// one, a look the app's layout sizes (a tab bar's cell) counts as groundless.
   RendelLauncherBuilder? get _floatingBuilder {
+    final builder = widget.builder;
+    if (builder == null) return null;
     final box = context.findRenderObject();
     final sized = box is RenderBox && box.hasSize && (box.constraints.hasTightWidth || box.constraints.hasTightHeight);
-    return sized ? null : widget.builder;
+    return (_ground ?? !sized) ? builder : null;
   }
 }
 
@@ -438,6 +446,32 @@ Widget rendelLauncherLook(BuildContext context) {
   final placement = _Floating.placement;
   final theme = placement?.context.getInheritedWidgetOfExactType<RendelThemeScope>()?.theme ?? Rendel.themeOf(context);
   return _look(theme, _launcherWord(placement?.widget.label), () {}, placement?._floatingBuilder, pictured: false, round: true);
+}
+
+/// Whether a launcher's look, pictured [width] × [height] at [ratio] pixels a
+/// point, stands on a ground of its own: its solid pixels fill at least half
+/// of the box around them, and that box is 32 points or more each way. A
+/// round or pill button passes, however the app sized or centred it; an icon
+/// over a word on nothing (a tab bar's cell) or an icon alone does not, and
+/// would show the screen through it if it floated (Cilt365, 2026-12-04).
+@visibleForTesting
+bool rendelLookHasGround(ByteData rgba, int width, int height, double ratio) {
+  var left = width, top = height, right = -1, bottom = -1, solid = 0;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      // Half opaque or more: a soft shadow or glow is not ground.
+      if (rgba.getUint8((y * width + x) * 4 + 3) < 128) continue;
+      solid++;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (solid == 0) return false;
+  final w = right - left + 1;
+  final h = bottom - top + 1;
+  return w >= 32 * ratio && h >= 32 * ratio && solid * 2 >= w * h;
 }
 
 /// The placement whose screen is in front, if any. The bubble steps aside for
@@ -1120,10 +1154,17 @@ class _PicturedState extends State<_Pictured> {
     if (!mounted || boundary is! RenderRepaintBoundary || !boundary.attached || !boundary.hasSize) return;
     final screen = MediaQuery.sizeOf(context);
     final rect = boundary.localToGlobal(Offset.zero) & boundary.size;
+    // The placement this look is drawn for: the bubble asks it whether the look has a ground.
+    final owner = context.findAncestorStateOfType<_RendelLauncherState>() ?? _Floating.host;
     try {
-      final image = await boundary.toImage(pixelRatio: 3);
+      const ratio = 3.0;
+      final image = await boundary.toImage(pixelRatio: ratio);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final width = image.width;
+      final height = image.height;
       image.dispose();
+      if (rgba != null && owner != null && owner.mounted) owner._ground = rendelLookHasGround(rgba, width, height, ratio);
       if (data == null) return;
       await Rendel.launcherPictured(data.buffer.asUint8List(), rect, screen);
     } catch (_) {

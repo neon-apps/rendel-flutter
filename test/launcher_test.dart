@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:http/testing.dart';
 import 'package:rendel/rendel.dart';
 import 'package:rendel/src/core/followups.dart';
 import 'package:rendel/src/ui/followup_card.dart';
+import 'package:rendel/src/ui/launcher.dart' show rendelLookHasGround;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _key = 'nc_pk_test_launcher_00000000000000000000000';
@@ -66,7 +68,56 @@ Future<void> _arrive(WidgetTester tester) async {
   }
 }
 
+/// A picture [w] × [h] pixels, opaque where [solid] says, [alpha] elsewhere where [soft] says.
+ByteData _picture(int w, int h, bool Function(int x, int y) solid, {bool Function(int x, int y)? soft, int alpha = 100}) {
+  final data = ByteData(w * h * 4);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final a = solid(x, y) ? 255 : (soft?.call(x, y) ?? false) ? alpha : 0;
+      data.setUint8((y * w + x) * 4 + 3, a);
+    }
+  }
+  return data;
+}
+
 void main() {
+  group("a look's ground, from its picture at 3 pixels a point (Cilt365, 2026-12-04)", () {
+    bool round(int x, int y, int cx, int cy, int r) => (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+
+    test('a round button has one, however much empty room is around it', () {
+      // 56 points round, centred in a 106-point cell.
+      expect(rendelLookHasGround(_picture(318, 180, (x, y) => round(x, y, 159, 90, 84)), 318, 180, 3), isTrue);
+    });
+
+    test('a pill with a word on it has one', () {
+      expect(rendelLookHasGround(_picture(360, 132, (x, y) => y >= 6 && y < 126), 360, 132, 3), isTrue);
+    });
+
+    test('a soft glow around a button is not ground, and does not hide it', () {
+      final picture = _picture(240, 240, (x, y) => round(x, y, 120, 120, 84), soft: (x, y) => round(x, y, 120, 120, 120));
+      expect(rendelLookHasGround(picture, 240, 240, 3), isTrue);
+    });
+
+    test('an icon over a word on nothing has none, as wide as its cell or centred in it', () {
+      // A 24-point outline, 2 thick, over a word 60 wide and 10 tall, in a 106 × 45 cell.
+      bool tab(int x, int y) {
+        final ring = x >= 123 && x < 195 && y >= 6 && y < 78 && !(x >= 129 && x < 189 && y >= 12 && y < 72);
+        final word = x >= 69 && x < 249 && y >= 90 && y < 120;
+        return ring || word;
+      }
+
+      expect(rendelLookHasGround(_picture(318, 135, tab), 318, 135, 3), isFalse);
+    });
+
+    test('a filled icon alone is too small to be a button', () {
+      expect(rendelLookHasGround(_picture(72, 72, (x, y) => true), 72, 72, 3), isFalse);
+    });
+
+    test('nothing drawn has none', () {
+      expect(rendelLookHasGround(_picture(90, 90, (x, y) => false), 90, 90, 3), isFalse);
+    });
+  });
+
   group('the published launcher fields', () {
     const code = RendelConfig();
 
