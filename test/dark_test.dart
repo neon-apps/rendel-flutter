@@ -5,6 +5,7 @@
 // `deriveDarkTokens` in `packages/protocol` (whose test holds these same
 // inputs to these same values), the web SDK, and `rendelDarkRoles` here. A
 // change to one that is not made to the others fails here or there.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -247,16 +248,28 @@ void main() {
       expect(launcherFill(tester), RendelTheme.paper().colors.accent);
     });
 
-    testWidgets('the launcher steps aside while the bubble is the way back', (tester) async {
+    testWidgets('the launcher steps aside while the bubble is the way back, but not on its own screen',
+        (tester) async {
       await start();
-      await tester.pumpWidget(const MaterialApp(
-        home: Scaffold(floatingActionButton: RendelLauncher()),
+      await tester.pumpWidget(MaterialApp(
+        home: const Scaffold(floatingActionButton: RendelLauncher()),
+        routes: {'/plain': (_) => const Scaffold(body: Text('plain'))},
       ));
       expect(find.text(Rendel.config.launcherLabel), findsOneWidget);
       Rendel.minimised.value = true;
       addTearDown(() => Rendel.minimised.value = false);
       await tester.pump();
-      expect(find.text(Rendel.config.launcherLabel), findsNothing);
+      // Its own screen in front: it stays where the app put it (Cilt365, 2026-12-04).
+      expect(find.text(Rendel.config.launcherLabel), findsOneWidget);
+
+      // Under a screen that places none, the bubble is the way back.
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(navigator.pushNamed('/plain'));
+      await tester.pumpAndSettle();
+      expect(find.text(Rendel.config.launcherLabel, skipOffstage: false), findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text(Rendel.config.launcherLabel), findsOneWidget);
       Rendel.minimised.value = false;
       await tester.pump();
       expect(find.text(Rendel.config.launcherLabel), findsOneWidget);

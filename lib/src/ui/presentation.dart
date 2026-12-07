@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../core/taps.dart' show RendelIgnore;
 import '../protocol/protocol.dart' show NavigateAction;
-import 'launcher.dart' show rendelLauncherLook;
+import 'launcher.dart' show rendelLauncherInFront, rendelLauncherLook;
 import 'theme.dart';
 
 /// Where the thread is, as `Rendel.open` presents it.
@@ -331,6 +331,11 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _p.addListener(_onPhase);
+    rendelLauncherInFront.addListener(_onFront);
+  }
+
+  void _onFront() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -365,6 +370,7 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
   @override
   void dispose() {
     _p.removeListener(_onPhase);
+    rendelLauncherInFront.removeListener(_onFront);
     _leave.dispose();
     _return.dispose();
     super.dispose();
@@ -427,6 +433,9 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
     final still = MediaQuery.disableAnimationsOf(context);
     final gone = p._phase == _Phase.bubble;
     final growing = p._phase == _Phase.returning || p._phase == _Phase.sheet;
+    // A screen that places the app's launcher is in front: that launcher, in
+    // its own place, is the way back, and the bubble is not drawn over it.
+    final aside = rendelLauncherInFront.value != null;
 
     // The thread as the sheet held it: the safe area the sheet kept clear is
     // already outside [p._from], and Material is what the sheet's own
@@ -494,43 +503,46 @@ class _AloftState extends State<_Aloft> with TickerProviderStateMixin {
           curve: rendelEase,
           left: (_drag?.dx ?? rest.center.dx) - p._bubble.width / 2,
           top: (_drag?.dy ?? rest.center.dy) - p._bubble.height / 2,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_leave, _return]),
-            builder: (context, child) {
-              final double opacity;
-              final double scale;
-              if (growing) {
-                final ms = _return.value * 480;
-                opacity = 1 - rendelEase.transform(_clamp(ms / 220));
-                scale = lerpDouble(1, 0.6, rendelEase.transform(_clamp(ms / 360)))!;
-              } else {
-                final ms = _leave.value * 660 - 300;
-                opacity = rendelEase.transform(_clamp(ms / 220));
-                scale = lerpDouble(0.6, 1, rendelEase.transform(_clamp(ms / 360)))!;
-              }
-              return Opacity(
-                opacity: opacity,
-                child: Transform.scale(scale: scale, child: child),
-              );
-            },
-            child: Semantics(
-              button: true,
-              label: p.label,
-              onTap: gone ? p.restore : null,
-              excludeSemantics: true,
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: _down,
-                onPointerMove: _move,
-                onPointerUp: _up,
-                onPointerCancel: _cancel,
-                // The app's launcher, as it draws it: the way back looks like
-                // the way in, never the thread's own colours (Blushy,
-                // 2026-12-01: black where the app's button is orange).
-                child: IgnorePointer(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: size.width / 2, maxHeight: size.height / 4),
-                    child: KeyedSubtree(key: _look, child: rendelLauncherLook(context)),
+          child: Offstage(
+            offstage: aside,
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_leave, _return]),
+              builder: (context, child) {
+                final double opacity;
+                final double scale;
+                if (growing) {
+                  final ms = _return.value * 480;
+                  opacity = 1 - rendelEase.transform(_clamp(ms / 220));
+                  scale = lerpDouble(1, 0.6, rendelEase.transform(_clamp(ms / 360)))!;
+                } else {
+                  final ms = _leave.value * 660 - 300;
+                  opacity = rendelEase.transform(_clamp(ms / 220));
+                  scale = lerpDouble(0.6, 1, rendelEase.transform(_clamp(ms / 360)))!;
+                }
+                return Opacity(
+                  opacity: opacity,
+                  child: Transform.scale(scale: scale, child: child),
+                );
+              },
+              child: Semantics(
+                button: true,
+                label: p.label,
+                onTap: gone ? p.restore : null,
+                excludeSemantics: true,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _down,
+                  onPointerMove: _move,
+                  onPointerUp: _up,
+                  onPointerCancel: _cancel,
+                  // The app's launcher, as it draws it: the way back looks like
+                  // the way in, never the thread's own colours (Blushy,
+                  // 2026-12-01: black where the app's button is orange).
+                  child: IgnorePointer(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: size.width / 2, maxHeight: size.height / 4),
+                      child: KeyedSubtree(key: _look, child: rendelLauncherLook(context)),
+                    ),
                   ),
                 ),
               ),

@@ -604,15 +604,24 @@ void main() {
       expect(find.text('Ask'), findsNothing);
     });
 
-    testWidgets('steps aside for the bubble', (tester) async {
-      await mount(tester, _fab());
+    testWidgets('stays on its own screen while the bubble is up, which steps aside for it (Cilt365, 2026-12-04)',
+        (tester) async {
+      await mount(
+        tester,
+        MaterialApp(
+          home: const Scaffold(floatingActionButton: RendelLauncher()),
+          routes: {'/plain': (_) => const Scaffold(body: Text('plain'))},
+        ),
+      );
       Rendel.minimised.value = true;
       addTearDown(() => Rendel.minimised.value = false);
       await tester.pump();
-      expect(find.text('Ask'), findsNothing);
-      Rendel.minimised.value = false;
-      await tester.pump();
       expect(find.text('Ask'), findsOneWidget);
+
+      // Over a screen that places none, the bubble is the way back.
+      unawaited(tester.state<NavigatorState>(find.byType(Navigator)).pushNamed('/plain'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ask'), findsNothing);
     });
 
     testWidgets('the waiting message opens over it, once, from the side it is on', (tester) async {

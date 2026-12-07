@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.118.2
+
+### Fixed
+
+- A `RendelLauncher(builder:)` placed as a cell of the app's tab bar: once an answer opened a screen, the bubble drew the cell (an icon over a word, on no ground) floating over that screen, and back on the tab bar's screen the tab was gone until the thread was reopened. A launcher the app's layout sizes (tight constraints: a tab bar's cell, a list's row, an app bar's action) is now drawn as Rendel's round launcher in the bubble and where it is left after close; a launcher that sizes itself (a floating button, a positioned circle) keeps its own look. On a screen that places the launcher, the launcher stays where the app put it while the thread is in the bubble, and the bubble steps aside; a tap on it brings the thread back. The dragged launcher does the same.
+
 ## 0.118.1
 
 ### Fixed

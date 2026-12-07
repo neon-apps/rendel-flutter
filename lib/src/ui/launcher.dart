@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:path_parsing/path_parsing.dart';
@@ -22,11 +23,14 @@ import 'theme.dart';
 /// The entry point button. You place it: a `floatingActionButton`, a row in a
 /// settings list, anywhere the affordance belongs in your own layout. The SDK
 /// positions nothing of its own but the bubble it shrinks into while a screen
-/// it opened is in front; this hides itself while the bubble is up, so one
-/// way in is on screen. A button of your own should do the same, listening
-/// to [Rendel.minimised]. The bubble is this launcher, as it is drawn here;
-/// closed on a screen it opened that places no launcher, it stays there as
-/// the launcher until a screen that places one is in front again.
+/// it opened is in front. One way in is on screen: on a screen that places
+/// this launcher it stays where you put it and the bubble steps aside; on
+/// another, it hides while the bubble is up. A button of your own should do
+/// the same, listening to [Rendel.minimised]. The bubble is this launcher, as
+/// it is drawn here, or Rendel's round one where your layout sizes it (a tab
+/// bar's cell); closed on a screen it opened that places no launcher, it
+/// stays there as the launcher until a screen that places one is in front
+/// again.
 ///
 /// It presses like every other control in the SDK, because it is the same
 /// control: an [RendelPressable], not a Material ripple.
@@ -345,9 +349,11 @@ class _RendelLauncherState extends State<RendelLauncher> {
           // Drawn over the app instead (_Floating); this keeps the slot,
           // empty, and says where it is.
           ? const _Slot()
+          // On its own screen it stays, and the bubble steps aside: a tab bar
+          // lost its tab while the bubble floated over it (Cilt365, 2026-12-04).
           : ValueListenableBuilder<bool>(
               valueListenable: Rendel.minimised,
-              builder: (context, minimised, _) => minimised ? const SizedBox.shrink() : _build(context),
+              builder: (context, minimised, _) => minimised && !_current ? const SizedBox.shrink() : _build(context),
             ),
     );
   }
@@ -370,6 +376,17 @@ class _RendelLauncherState extends State<RendelLauncher> {
       return const SizedBox.shrink();
     }
     return _button(theme, _launcherWord(widget.label), () => _tap(context), widget.builder);
+  }
+
+  /// The app's own look where it can stand on its own over another screen,
+  /// for the bubble and the launcher left on a screen. One the app's layout
+  /// sizes (a tab bar's cell, a list's row, an app bar's action) is a piece of
+  /// its screen, often see-through, so those take Rendel's round one: Cilt365's
+  /// "AI Asistan" tab floated over the products (2026-12-04).
+  RendelLauncherBuilder? get _floatingBuilder {
+    final box = context.findRenderObject();
+    final sized = box is RenderBox && box.hasSize && (box.constraints.hasTightWidth || box.constraints.hasTightHeight);
+    return sized ? null : widget.builder;
   }
 }
 
@@ -420,8 +437,12 @@ Widget _look(RendelTheme theme, String word, VoidCallback onTap, RendelLauncherB
 Widget rendelLauncherLook(BuildContext context) {
   final placement = _Floating.placement;
   final theme = placement?.context.getInheritedWidgetOfExactType<RendelThemeScope>()?.theme ?? Rendel.themeOf(context);
-  return _look(theme, _launcherWord(placement?.widget.label), () {}, placement?.widget.builder, pictured: false, round: true);
+  return _look(theme, _launcherWord(placement?.widget.label), () {}, placement?._floatingBuilder, pictured: false, round: true);
 }
+
+/// The placement whose screen is in front, if any. The bubble steps aside for
+/// it: the app's own button, in its own place, is the way back then.
+ValueListenable<Object?> get rendelLauncherInFront => _Floating.front;
 
 Widget _marked(RendelTheme theme, String word, VoidCallback onTap,
     {required int unread, required RendelWaiting waiting, RendelLauncherBuilder? builder, bool pictured = true, bool round = false}) {
@@ -822,7 +843,7 @@ class _LeftLauncher extends StatelessWidget {
     return Positioned(
       left: at.left,
       top: at.top,
-      child: _look(theme, _launcherWord(placement.widget.label), () => _tap(context), placement.widget.builder,
+      child: _look(theme, _launcherWord(placement.widget.label), () => _tap(context), placement._floatingBuilder,
           pictured: false, round: true),
     );
   }
@@ -986,14 +1007,13 @@ class _FloatingLauncherState extends State<_FloatingLauncher> with SingleTickerP
   @override
   Widget build(BuildContext context) {
     final host = _Floating.host;
-    // Hidden while the thread is up, in its sheet or its bubble, as the
-    // placed launcher is under the sheet and steps aside for the bubble.
+    // Hidden while the thread is in its sheet, as the placed launcher is
+    // under it. The bubble steps aside for it on a screen that places one.
     final hidden = !_read ||
         host == null ||
         !Rendel.isInitialized ||
         !(Rendel.isEnabled || Rendel.supportOpen) ||
-        Rendel.isOpen ||
-        Rendel.minimised.value;
+        (Rendel.isOpen && !Rendel.minimised.value);
     if (hidden) return const SizedBox.shrink();
     final theme = host.context.getInheritedWidgetOfExactType<RendelThemeScope>()?.theme ?? Rendel.themeOf(context);
     final slot = _Floating.slot.value;

@@ -51,6 +51,9 @@ final _screens = _block('screens', 'screens', {
 final _lit = find.byWidgetPredicate((w) => '${w.runtimeType}' == '_LitAction');
 final _bubble = find.bySemanticsLabel('Back to the assistant');
 
+/// Rendel's own launcher icon, which its round launcher draws.
+final _launcherIcon = find.byWidgetPredicate((w) => '${w.runtimeType}' == '_LauncherIcon');
+
 /// The design brief's tests for `navigate` (`design/NAVIGATE.md`).
 void main() {
   group('the wire', () {
@@ -401,7 +404,8 @@ void main() {
 
     /// The app, with the copilot open on the answer.
     /// [placed]: the home screen places the app's own launcher, as Blushy's does.
-    Future<void> host(WidgetTester tester, {bool still = false, bool placed = false}) async {
+    /// [tab]: it places it as a cell of its tab bar instead, as Cilt365's does.
+    Future<void> host(WidgetTester tester, {bool still = false, bool placed = false, bool tab = false}) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -471,6 +475,25 @@ void main() {
                         height: 60,
                         decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFF6A3D)),
                       ),
+                    )
+                  : null,
+              bottomNavigationBar: tab
+                  ? Row(
+                      children: [
+                        const Expanded(child: Text('Home')),
+                        Expanded(
+                          // An icon over a word on no ground, as wide as its cell.
+                          child: RendelLauncher(
+                            builder: (context, status) => const SizedBox(
+                              width: double.infinity,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [Icon(Icons.auto_awesome), Text('AI Asistan')],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   : null,
             ),
@@ -572,6 +595,53 @@ void main() {
       expect(find.text('Order 4821'), findsNothing);
       expect(left, findsOneWidget);
       expect(tester.getRect(left), isNot(rested));
+    });
+
+    testWidgets("a launcher in the app's tab bar: the bubble is Rendel's round one, not the see-through tab (Cilt365)",
+        (tester) async {
+      await host(tester, tab: true);
+      await go(tester);
+      expect(find.text('Order 4821'), findsOneWidget);
+      expect(_bubble, findsOneWidget);
+      expect(find.descendant(of: _bubble, matching: find.text('AI Asistan')), findsNothing);
+      expect(find.descendant(of: _bubble, matching: _launcherIcon), findsOneWidget);
+      final bubble = tester.getRect(_bubble);
+      expect(bubble.width, bubble.height);
+      expect(bubble.right, 390 - 14);
+    });
+
+    testWidgets('back on the screen with the tab bar, its tab stays and the bubble steps aside (Cilt365)',
+        (tester) async {
+      await host(tester, tab: true);
+      await go(tester);
+      expect(find.text('AI Asistan'), findsNothing, reason: 'its screen is behind the order');
+
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await settle(tester);
+      expect(find.text('Order 4821'), findsNothing);
+      expect(find.text('AI Asistan'), findsOneWidget);
+      expect(_bubble, findsNothing);
+      expect(Rendel.minimised.value, isTrue);
+
+      // The tab is the way back to the same answer.
+      await tester.tap(find.text('AI Asistan'));
+      await settle(tester);
+      expect(find.text('It arrives today by 18:00.'), findsOneWidget);
+    });
+
+    testWidgets('closed on a screen it opened, a tab-bar launcher stands there as the round one', (tester) async {
+      await host(tester, tab: true);
+      await go(tester);
+      final rested = tester.getRect(_bubble);
+      await tester.tap(_bubble);
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('Close the assistant'));
+      await settle(tester);
+      expect(find.text('Order 4821'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.text('AI Asistan'), findsNothing);
+      expect(_launcherIcon, findsOneWidget);
+      expect(tester.getRect(find.ancestor(of: _launcherIcon, matching: find.byType(RendelPressable)).first), rested);
     });
 
     testWidgets('a screen the app pushes itself gets no launcher', (tester) async {
