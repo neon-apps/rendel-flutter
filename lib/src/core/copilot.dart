@@ -19,6 +19,7 @@ import '../ui/theme.dart';
 import '../ui/thread_screen.dart';
 import 'action.dart';
 import 'analytics.dart';
+import 'audience.dart';
 import 'batteries.dart';
 import 'read_aloud.dart';
 import 'config.dart';
@@ -80,6 +81,31 @@ class Rendel {
   /// do not show is not one that works when the dependency is in.
   static RendelConfigStore? _userStore;
   static RendelConfigStore get _users => _userStore ??= _defaultStore('nc_user');
+
+  /// Who sees Rendel ([RendelAudience]): whether this person gets the
+  /// launcher, by the rule the config carries. Its verdict is kept beside the
+  /// user, read once at launch.
+  static RendelConfigStore? _audienceStore;
+  static RendelConfigStore get _audiences => _audienceStore ??= _defaultStore('nc_audience');
+  static RendelAudience _audience = _newAudience();
+
+  static RendelAudience _newAudience() => RendelAudience(
+        user: () => _user?['id'],
+        ask: () async {
+          final api = _api;
+          final user = _user;
+          return api == null || user == null ? null : api.audience(user: user);
+        },
+        read: () => _audiences.read(),
+        write: (value) => _audiences.write(value),
+        changed: _audienceChanged,
+      );
+
+  /// A person the rule leaves out: the launcher goes, and an open sheet closes, unless the team's page is up over it.
+  static void _audienceChanged() {
+    if (!_audience.shows && supportOnScreen.value == null) _presentation?.dismiss();
+    configRevision.value++;
+  }
 
   /// The conversation the last turn was on, who asked it and when, so a
   /// relaunch opens on its last answer. QA, 2026-10-29: a person asked which
@@ -435,7 +461,11 @@ class Rendel {
   /// [RendelLauncher] draws nothing and [open] returns without presenting.
   /// A pause or an outage is not one of these: the launcher never comes and
   /// goes with them ([available]).
-  static bool get isEnabled => _config.enabled && _refusal == null;
+  ///
+  /// Also false for a person the app's "Who sees Rendel" rule leaves out, and
+  /// for up to 3 s while their verdict is asked for; [RendelLauncher] still
+  /// shows while they have a conversation with the team open ([supportOpen]).
+  static bool get isEnabled => _config.enabled && _refusal == null && _audience.shows;
   static bool get isInitialized => _api != null;
 
   /// Starts the copilot. [darkTheme] is drawn while the device is in dark mode (see
@@ -548,9 +578,11 @@ class Rendel {
     // frame rather than flashing the code default and then correcting. The
     // network then runs unawaited: `init()` must not be slower than the
     // launcher it precedes, and an unreachable API must not delay it at all.
+    // The verdict on who sees Rendel this device kept, for the cached config's rule to decide with.
+    await _audience.load(timeout: RendelDeviceId.storeTimeout);
     await _applyCachedConfig();
-    // A follow-up once the app knows whether Rendel is on here at all.
-    unawaited(_recallLauncherKind().then((_) => _refreshConfig()).then((_) => _checkFollowup()));
+    // A follow-up once the app knows whether Rendel is on here at all, for this person too.
+    unawaited(_recallLauncherKind().then((_) => _refreshConfig()).then((_) => _audience.settled).then((_) => _checkFollowup()));
   }
 
   /// Re-reads the published config. Call it when your app returns to the
@@ -655,6 +687,8 @@ class Rendel {
     final user = {'id': userId, if (userHmac != null) 'hmac': userHmac};
     _user = user;
     unawaited(_storeUser(jsonEncode(user)));
+    // Who sees Rendel is decided again for the person now signed in.
+    if (previous != userId) _audience.personChanged();
     // Somebody else's thread is not this person's to read, on a phone they
     // share, nor one asked signed out: its answers said "sign in to see your
     // orders" to whoever signs in next (sdkkaza, T38). Nor somebody else's
@@ -805,6 +839,11 @@ class Rendel {
   /// switch published mid-session closes the entry point even where a host
   /// calls `open()` from its own menu rather than from [RendelLauncher].
   static Future<void> open(BuildContext context) async {
+    // Whether this person sees Rendel, while it is still being asked (at most 3 s).
+    if (_audience.waiting) {
+      await _audience.settled;
+      if (!context.mounted) return;
+    }
     final api = _api;
     if (api == null || !isEnabled) return;
     // The messages waiting for this person, as cards at the top of what opens.
@@ -1141,6 +1180,8 @@ class Rendel {
     // Somebody was signed in: what waits goes as them, and a new session starts.
     if (_user != null) _rotateSession();
     _endSession(forget: true);
+    // Who sees Rendel is decided again, for a signed-out person.
+    _audience.personChanged();
     if (_api != null) {
       unawaited(_sendSignOut());
     } else {
@@ -1238,6 +1279,7 @@ class Rendel {
     final token = handoffTokenOf(uri);
     if (token == null) return false;
     final api = await _whenClient();
+    if (_audience.waiting) await _audience.settled;
     if (api == null || !isEnabled || !context.mounted) return false;
     final controller = _ensureController(api);
     if (controller.busy) return false;
@@ -1490,7 +1532,11 @@ class Rendel {
   /// waiting is not asked over.
   static Future<void> _checkFollowup() async {
     try {
-      _foreground ??= AppLifecycleListener(onResume: () => unawaited(_checkFollowup()));
+      _foreground ??= AppLifecycleListener(onResume: () {
+        unawaited(_checkFollowup());
+        // Who sees Rendel: a verdict ten minutes old is asked again.
+        _audience.recheck();
+      });
     } catch (_) {
       // No binding yet: init ran before runApp. The next launch asks again.
     }
@@ -1507,6 +1553,7 @@ class Rendel {
   /// The conversation the server opened on a follow-up, loaded as history,
   /// and the thread opened on it. A turn still running keeps its thread.
   static Future<bool> _openFollowupById(BuildContext context, String id) async {
+    if (_audience.waiting) await _audience.settled;
     final api = _api;
     if (api == null || !isEnabled) return false;
     final controller = _ensureController(api);
@@ -1655,6 +1702,9 @@ class Rendel {
     if (!relaunch) _keptTeamStore = null;
     _restoreAsked = false;
     restoreWithin = const Duration(hours: 1);
+    // Everyone sees Rendel until a config says otherwise; a relaunch keeps the verdict the device kept.
+    if (!relaunch) _audienceStore = null;
+    _audience = _newAudience();
   }
 
   // ————————————————————————— remote config —————————————————————————
@@ -1793,6 +1843,8 @@ class Rendel {
     // Before the empty check: an app that published no look can still be
     // switched to one read at a time.
     _parallelReads = remote.parallelReads;
+    // Who sees Rendel: sent only when a rule applies to this device; absent, everyone does.
+    _audience.setHint(remote.audience);
     RendelAnalytics.instance
       ..capture = remote.capture
       ..captureKnown = true;

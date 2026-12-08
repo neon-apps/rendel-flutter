@@ -722,6 +722,32 @@ class RendelApiClient {
     }
   }
 
+  /// `GET /v1/audience`: whether the signed-in person [user] sees Rendel, by
+  /// the brand's "Who sees Rendel" rule, asked as them with their token. The
+  /// build names the channel (`X-Rendel-SDK`). Null on every failure, which
+  /// the caller takes as "show".
+  Future<({bool show, String v})?> audience({required Map<String, String> user}) async {
+    try {
+      final token = await _userToken();
+      final response = await _http
+          .get(
+            Uri.parse('${config.apiBaseUrl}/v1/audience'),
+            headers: {
+              ..._personHeaders(user),
+              'X-Rendel-SDK': config.sdkVersion,
+              if (token != null) 'X-Rendel-User-Token': token,
+            },
+          )
+          .timeout(config.requestTimeout);
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['show'] is! bool) return null;
+      return (show: body['show'] as bool, v: body['v'] is String ? body['v'] as String : '');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Human support (design/plans/human-support.md §9): `/v1/support/[path]`,
   /// about the person [user] names or this install. The status and the JSON
   /// body (null for 204 or a body that is not JSON); status 0 when the

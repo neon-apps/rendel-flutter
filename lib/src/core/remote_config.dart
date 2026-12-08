@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../ui/launcher_icons.dart';
 import '../ui/theme.dart';
 import 'analytics.dart' show RendelCapture;
+import 'audience.dart';
 import 'config.dart';
 import 'templates.dart';
 
@@ -68,7 +69,13 @@ class RendelRemoteConfig {
     this.supportMenu = true,
     this.publishedLanguages = const [],
     this.ownSites = const [],
+    this.audience,
   });
+
+  /// Who sees Rendel (`audience`, sent only when a rule applies to this
+  /// device): null means everyone does. Kept in the cache like [supportTeam],
+  /// so a 304 keeps it too.
+  final RendelAudienceHint? audience;
 
   /// The app's own sites (`own_sites`, security assessment 2026-11-20,
   /// decision 9): a link anywhere else asks before it opens
@@ -151,6 +158,7 @@ class RendelRemoteConfig {
         supportMenu: (map['support'] as Object?) is! Map || (map['support'] as Map)['menu'] != false,
         publishedLanguages: _languages(map['languages']),
         ownSites: _languages(map['own_sites']),
+        audience: RendelAudienceHint.tryParse(map['audience']),
       );
     } catch (_) {
       return null;
@@ -168,6 +176,7 @@ class RendelRemoteConfig {
         if (supportTeam != null) 'support': {'enabled': true, 'team': supportTeam, if (!supportMenu) 'menu': false},
         if (publishedLanguages.isNotEmpty) 'languages': publishedLanguages,
         if (ownSites.isNotEmpty) 'own_sites': ownSites,
+        if (audience != null) 'audience': audience!.toJson(),
         'config': {
           if (theme.isNotEmpty) 'theme': theme,
           if (themeDark.isNotEmpty) 'themeDark': themeDark,

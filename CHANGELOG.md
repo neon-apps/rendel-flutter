@@ -5,6 +5,12 @@ semantic versioning: while the version is below 1.0.0 a minor bump may carry a
 breaking change, and each one is listed under **Breaking** with the edit it
 asks of you.
 
+## 0.119.0
+
+### Added
+
+- Who sees Rendel: the console's rule for the Mobile app chooses who gets the launcher. A person it leaves out gets no `RendelLauncher` (a `builder` of your own included), and `Rendel.open`, a follow-up, a push or a carried conversation opens nothing for them; a thread already open closes. Whether the person is signed in (named with `identify`) is decided at once. A rule that reads your API asks `GET /v1/audience` as the signed-in person, with `RendelConfig.userToken`. The answer is kept per person and rule for the next launch's first frame and asked again after ten minutes or when another person signs in; with none kept, the launcher waits up to 3 s, then shows. Nothing hides Rendel because a call failed. `Rendel.isEnabled` is false for a person left out, and the launcher still shows while they have a conversation with your team open. Nothing to change in your code.
+
 ## 0.118.3
 
 ### Fixed
